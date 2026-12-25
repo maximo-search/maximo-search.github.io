@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<meta name="description" content="Maximo Search - Created by Daniel Barros">
+<title>Maximo Search</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Maximo Search">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("mb_theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+</head>
+<body>
+<header class="top">
+  <img src="icon-192.png" alt="" class="logo">
+  <div class="titles">
+    <h1>Maximo Search</h1>
+    <div class="credit">Created by Daniel Barros</div>
+  </div>
+  <button id="btnData" class="icon-btn" title="Data" aria-label="Data">🗂</button>
+  <select id="themeSelect" class="theme-select" aria-label="Theme" title="Theme">
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+    <option value="scania_blue">Navy</option>
+    <option value="emerald">Emerald</option>
+    <option value="high_contrast">High Contrast</option>
+  </select>
+</header>
+
+<div class="searchbar">
+  <div class="search-wrap">
+    <span class="search-ico">🔍</span>
+    <input id="q" aria-label="Search parts" type="search" placeholder="Item, type, part no, manufacturer, description…"
+           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button id="btnClear" class="clear" aria-label="Clear" hidden>✕</button>
+  </div>
+  <button id="btnPhoto" class="icon-btn" title="Read a code from a photo" aria-label="Read a code from a photo" hidden>📷</button>
+  <button id="btnList" class="icon-btn" title="Paste list" aria-label="Paste list">📋</button>
+  <button id="btnFilters" class="icon-btn" title="Filters" aria-label="Filters">⚙<span id="filterBadge" class="badge" hidden></span></button>
+</div>
+
+<div class="fields" id="fields">
+  <button data-field="auto" class="seg on">Automatic</button>
+  <button data-field="designation" class="seg">Type designation</button>
+  <button data-field="all" class="seg">All fields</button>
+  <button data-field="description" class="seg">Description</button>
+  <button data-field="type" class="seg">Type / part no</button>
+  <button data-field="item" class="seg">Item no</button>
+</div>
+<div id="pinned" class="pinbar" hidden><span></span><button id="clearPin" class="mini">Clear comparison</button></div>
+<div id="activeFilters" class="active-filters"></div>
+<button id="newData" class="more new-data" hidden></button>
+
+<section id="setup" class="setup" hidden>
+  <div id="setupInstall" hidden>
+    <h2>Install on this iPhone</h2>
+    <ol><li>Tap the <b>Share</b> button in Safari.</li><li>Choose <b>Add to Home Screen</b>.</li>
+      <li>Open <b>Maximo Search</b> from the new icon once while you are online.</li></ol>
+    <p class="muted">The catalog is added after that, inside the installed app.</p>
+  </div>
+  <div id="setupImport" hidden>
+    <h2>Add the parts catalog</h2>
+    <p id="setupSteps" hidden>1. Download the catalog with your Scania account and save it in <b>Files</b>.<br>2. Come back here and import it.</p>
+    <a id="setupDownload" class="btn link-btn" target="_blank" rel="noopener" hidden>Download catalog</a>
+    <p id="setupPlain">Save the .mxpack file in <b>Files</b> on this iPhone, then import it. It stays on this iPhone and searches work offline.</p>
+    <button id="setupPick" class="btn primary">Import catalog file…</button>
+    <p id="setupError" class="bad" role="alert"></p>
+    <p class="muted">The file is made on a PC with Maximo Search for Windows: Create phone catalog.</p>
+  </div>
+</section>
+<main class="layout">
+  <section class="results-col">
+    <div class="status-line"><span id="count"></span><span id="note" class="note"></span>
+      <button id="btnExport" class="mini ok" title="Export the results to Excel">Excel</button></div>
+    <div id="suggest" class="suggest"></div>
+    <div id="hints" class="hints" role="status" hidden></div>
+    <div id="report" class="report" hidden></div>
+    <button id="allSites" class="more" hidden>Show all sites</button>
+    <div id="results" class="results"></div>
+    <button id="btnPrev" class="more" hidden>Previous results</button><button id="btnMore" class="more" hidden>Next results</button>
+  </section>
+  <aside id="details" class="details" aria-hidden="true">
+    <div class="details-inner" id="detailsInner">
+      <div class="empty">Select an item to see the details</div>
+    </div>
+  </aside>
+</main>
+
+<footer class="foot"><span id="dataDate"></span> · Created by Daniel Barros · Scania internal use</footer>
+
+<!-- Filters sheet -->
+<div id="filtersSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2>Filters</h2><button class="icon-btn" data-close>✕</button></div>
+    <label>Manufacturer
+      <input id="fMfr" placeholder="e.g. Siemens" autocomplete="off" role="combobox"
+             aria-autocomplete="list" aria-controls="mfrSuggestions" aria-expanded="false">
+    </label>
+    <div id="mfrSuggestions" class="mfr-suggestions" role="listbox" hidden></div>
+    <div class="row2">
+      <label>Site <select id="fSite"></select></label>
+      <label>Storeroom <select id="fStore"><option value="">All</option></select></label>
+    </div>
+    <div class="lbl">Article status</div>
+    <div id="fStatus" class="chips"></div>
+    <label>Location
+      <select id="fLocation">
+        <option value="all">All items</option>
+        <option value="with_bin">With bin</option>
+        <option value="without_bin">Without bin</option>
+      </select>
+    </label>
+    <p class="muted">Without bin means no bin is recorded in this catalog; stock is not verified.</p>
+    <label class="check"><input type="checkbox" id="fGroup"> One row per item</label>
+    <label class="check"><input type="checkbox" id="fFavs"> Favorites only</label>
+    <div class="sheet-actions">
+      <button id="saveSite" class="btn">Save default site</button><button id="btnReset" class="btn ghost">Reset filters</button>
+      <button class="btn primary" data-close>Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Paste list sheet -->
+<div id="listSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2>Search a list</h2><button class="icon-btn" data-close>✕</button></div>
+    <p class="muted">Up to 500 codes. One item number, type or part number per line (or separated by ;). You see which codes were found, hidden by your filters or not found.</p>
+    <textarea id="listText" rows="8" placeholder="1234567&#10;6ES7 214-1AG40-0XB0&#10;…"></textarea>
+    <div class="sheet-actions">
+      <button class="btn ghost" data-close>Cancel</button>
+      <button id="btnListGo" class="btn primary">Search</button>
+    </div>
+  </div>
+</div>
+
+<!-- Photo sheet -->
+<div id="photoSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2>Code from a photo</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+    <div id="photoBox" class="photo-box" hidden><img id="photoImg" alt="Photo of the label" draggable="false"><div id="photoFrame" class="photo-frame" hidden></div></div>
+    <p id="photoMsg" class="muted" role="status"></p>
+    <div id="photoCodes" class="hist"></div>
+    <label id="photoEdit" hidden>Compare with the label and correct if needed
+      <input id="photoCode" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></label>
+    <div class="sheet-actions">
+      <button id="photoPick" class="btn ghost">Choose a photo</button>
+      <button id="photoTake" class="btn">Take a photo</button>
+      <button id="photoGo" class="btn primary" hidden>Search</button>
+    </div>
+  </div>
+</div>
+
+<!-- Data sheet -->
+<div id="dataSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2>Parts database</h2><button class="icon-btn" data-close>✕</button></div>
+    <p id="appVersion">Maximo Search</p><p id="dataInfo" class="muted"></p>
+    <p class="muted">Search works offline. To update the catalog, save the new .mxpack file in Files, then select Import data file. If iOS ever removes the data to free space, import the file again.</p>
+    <p id="importError" role="alert"></p><input type="file" id="fileImport" hidden>
+    <a id="dataDownload" class="btn link-btn" target="_blank" rel="noopener" hidden>Download catalog</a>
+    <div class="sheet-actions">
+      <button id="btnInfo" class="btn ghost">Copy app information</button>
+      <button id="btnRestore" class="btn ghost" hidden>Remove data from this iPhone</button>
+      <button id="btnImport" class="btn primary">Import data file…</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading" class="loading" hidden><div class="loading-card"><img src="icon-192.png" alt="">
+  <div class="spinner"></div><div id="loadingMsg">Loading…</div></div></div>
+
+<div id="toast" role="status" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
