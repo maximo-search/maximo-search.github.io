@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#000000">
 <meta name="description" content="Maximo Search - Created by Daniel Barros">
 <title>Maximo Search</title>
 <link rel="icon" href="icon-192.png">
@@ -13,40 +13,32 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Maximo Search">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="style.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("mb_theme") ||
-  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+<script>(() => { // color and light or dark screen; the names before 1.11 are translated
+  const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } }, old = get("mb_theme"), d = document.documentElement.dataset;
+  d.theme = old === "light" || old === "emerald" ? "light" : "dark";
+  d.color = get("mb_color") || (old === "emerald" ? "green" : "blue");
+})();</script>
 </head>
 <body>
 <header class="top">
-  <img src="icon-192.png" alt="" class="logo">
   <div class="titles">
     <h1>Maximo Search</h1>
     <div class="credit">Created by Daniel Barros</div>
   </div>
-  <button id="btnData" class="icon-btn" title="Data" aria-label="Data">🗂</button>
-  <select id="themeSelect" class="theme-select" aria-label="Theme" title="Theme">
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-    <option value="scania_blue">Navy</option>
-    <option value="emerald">Emerald</option>
-    <option value="high_contrast">High Contrast</option>
-  </select>
+  <button id="btnLook" class="round" title="Colors" aria-label="Colors"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7h7M12 12h9M12 17h7"/></svg></button>
 </header>
 
 <div class="searchbar">
   <div class="search-wrap">
-    <span class="search-ico">🔍</span>
-    <input id="q" aria-label="Search parts" type="search" placeholder="Item, type, part no, manufacturer, description…"
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+    <input id="q" aria-label="Search parts" type="search" placeholder="Item, type, part no, text"
            autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-    <button id="btnClear" class="clear" aria-label="Clear" hidden>✕</button>
+    <button id="btnClear" class="clear" aria-label="Clear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </div>
-  <button id="btnPhoto" class="icon-btn" title="Read a code from a photo" aria-label="Read a code from a photo" hidden>📷</button>
-  <button id="btnList" class="icon-btn" title="Paste list" aria-label="Paste list">📋</button>
-  <button id="btnFilters" class="icon-btn" title="Filters" aria-label="Filters">⚙<span id="filterBadge" class="badge" hidden></span></button>
 </div>
 
 <div class="fields" id="fields">
@@ -96,12 +88,19 @@
   </aside>
 </main>
 
-<footer class="foot"><span id="dataDate"></span> · Created by Daniel Barros · Scania internal use</footer>
+<nav id="menu" aria-label="Tools">
+  <button id="btnPhoto" title="Read a code from a photo" aria-label="Read a code from a photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button>
+  <button id="btnList" title="Paste list" aria-label="Paste list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+  <button id="btnFilters" title="Filters" aria-label="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg><span id="filterBadge" class="badge" hidden></span></button>
+  <button id="btnData" title="Data" aria-label="Data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.700 3 3 7 3s7-1.300 7-3V6M5 12c0 1.700 3 3 7 3s7-1.300 7-3"/></svg></button>
+</nav>
+
+<footer class="foot"><span id="dataDate"></span><br>Created by Daniel Barros, Scania internal use</footer>
 
 <!-- Filters sheet -->
 <div id="filtersSheet" class="sheet" hidden>
   <div class="sheet-card">
-    <div class="sheet-head"><h2>Filters</h2><button class="icon-btn" data-close>✕</button></div>
+    <div class="sheet-head"><h2>Filters</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
     <label>Manufacturer
       <input id="fMfr" placeholder="e.g. Siemens" autocomplete="off" role="combobox"
              aria-autocomplete="list" aria-controls="mfrSuggestions" aria-expanded="false">
@@ -133,7 +132,7 @@
 <!-- Paste list sheet -->
 <div id="listSheet" class="sheet" hidden>
   <div class="sheet-card">
-    <div class="sheet-head"><h2>Search a list</h2><button class="icon-btn" data-close>✕</button></div>
+    <div class="sheet-head"><h2>Search a list</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
     <p class="muted">Up to 500 codes. One item number, type or part number per line (or separated by ;). You see which codes were found, hidden by your filters or not found.</p>
     <textarea id="listText" rows="8" placeholder="1234567&#10;6ES7 214-1AG40-0XB0&#10;…"></textarea>
     <div class="sheet-actions">
@@ -146,7 +145,7 @@
 <!-- Photo sheet -->
 <div id="photoSheet" class="sheet" hidden>
   <div class="sheet-card">
-    <div class="sheet-head"><h2>Code from a photo</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+    <div class="sheet-head"><h2>Code from a photo</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
     <div id="photoBox" class="photo-box" hidden><img id="photoImg" alt="Photo of the label" draggable="false"><div id="photoFrame" class="photo-frame" hidden></div></div>
     <p id="photoMsg" class="muted" role="status"></p>
     <div id="photoCodes" class="hist"></div>
@@ -160,10 +159,19 @@
   </div>
 </div>
 
+<!-- Colors sheet -->
+<div id="lookSheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2>Colors</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div id="colorPick" class="colors"><button data-pick="blue" aria-label="Blue"><i></i></button><button data-pick="yellow" aria-label="Yellow"><i></i></button><button data-pick="green" aria-label="Green"><i></i></button><button data-pick="orange" aria-label="Orange"><i></i></button><button data-pick="violet" aria-label="Violet"><i></i></button></div>
+    <div id="modePick" class="two"><button data-mode="dark">Dark</button><button data-mode="light">Light</button></div>
+  </div>
+</div>
+
 <!-- Data sheet -->
 <div id="dataSheet" class="sheet" hidden>
   <div class="sheet-card">
-    <div class="sheet-head"><h2>Parts database</h2><button class="icon-btn" data-close>✕</button></div>
+    <div class="sheet-head"><h2>Parts database</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
     <p id="appVersion">Maximo Search</p><p id="dataInfo" class="muted"></p>
     <p class="muted">Search works offline. To update the catalog, save the new .mxpack file in Files, then select Import data file. If iOS ever removes the data to free space, import the file again.</p>
     <p id="importError" role="alert"></p><input type="file" id="fileImport" hidden>

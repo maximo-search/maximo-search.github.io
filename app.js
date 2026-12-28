@@ -4,7 +4,7 @@ const LS = {
   get: (k, d) => { try { const v = localStorage.getItem("mb_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("mb_" + k, JSON.stringify(v)); } catch { /* storage full: keep working */ } },
 };
-const VERSION = "1.10";
+const VERSION = "1.11";
 const PAGE = 100, EXPORT_MAX = 5000;
 let pinned = null;
 const state = {
@@ -325,22 +325,21 @@ $("#report").onclick = (e) => {
 };
 async function allSites() { state.site = "All"; state.store = ""; await loadStores(); changed(); }
 $("#allSites").onclick = allSites;
+// one place, drawn like the tag on the shelf
+const shelf = (site, room, bin) => `<span class="shelf"><b>${esc(room || "–")}</b><span>${esc(!bin || bin === "-" ? "no bin" : bin)}</span><small>${esc(site)}</small></span>`;
 function locChips(r) {
   if (r.noLocation) return '<span class="chip">No stock location recorded</span>';
   if (state.group && r.locations) {
-    return r.locations.split(" ; ").slice(0, 8).map((l) => `<span class="chip">${esc(l)}</span>`).join("") +
+    return r.locations.split(" ; ").slice(0, 8).map((l) => { // site/storeroom:bin
+      const a = l.indexOf("/"), b = l.indexOf(":", a); return shelf(l.slice(0, a), l.slice(a + 1, b), l.slice(b + 1)); }).join("") +
       (r.locations.split(" ; ").length > 8 ? `<span class="chip">+${r.locations.split(" ; ").length - 8}</span>` : "");
   }
-  const parts = [];
-  if (r.site) parts.push(`<span class="chip">📍 ${esc(r.site)}</span>`);
-  if (r.storeroom) parts.push(`<span class="chip">🏬 ${esc(r.storeroom)}</span>`);
-  parts.push(`<span class="chip">🗄 <b>${esc(r.bin || "no bin")}</b></span>`);
-  return parts.join("");
+  return shelf(r.site, r.storeroom, r.bin);
 }
 function card(r, i) {
   const t = state.terms, fav = state.favs.has(r.item);
   const sub = [r.type && `<span>${hl(r.type, t)}</span>`, r.manufacturer && `<span>${hl(r.manufacturer, t)}</span>`,
-    r.mpn && r.mpn !== r.type && `<span>PN ${hl(r.mpn, t)}</span>`].filter(Boolean).join(" · ");
+    r.mpn && r.mpn !== r.type && `<span>PN ${hl(r.mpn, t)}</span>`].filter(Boolean).join(", ");
   const sts = String(r.status || "").split(",").filter(Boolean).map((s) => `<span class="st ${esc(s)}">${esc(s)}</span>`).join(" ");
   return `<div class="card" data-i="${i}" data-item="${esc(r.item)}">
     <div class="card-top"><span class="item-no">${hl(r.item, t)}</span>${sts}
@@ -372,27 +371,27 @@ async function openDetails(item, pushHistory = true) {
   const box = (k, v, cls = "") => `<div class="box ${cls}"><div class="k">${k}</div><div class="v">${v ? hl(v, t) : "–"}</div></div>`;
   const sts = [r.status].filter(Boolean);
   $("#detailsInner").innerHTML = `
-    <div class="d-head"><button class="icon-btn d-back" id="dBack" aria-label="Back">←</button>
-      <span class="item-no">${esc(item)}</span>${sts.map((s) => `<span class="st ${esc(s)}">${esc(s)}</span>`).join(" ")}</div>
+    <div class="d-head"><button class="round d-back" id="dBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>${sts.map((s) => `<span class="st ${esc(s)}">${esc(s)}</span>`).join(" ")}</div>
+    <h2 class="gig">${esc(item)}</h2>
     <p class="d-desc">${hl(r.description, t)}</p>
+    <h4>${rows.length ? `Stock locations (${rows.length})` : "No stock location recorded"}</h4>
+    <div class="locations">${rows.map((x, i) => `<article><b>${safeLink(x.inventory_link) ? `<a href="${esc(x.inventory_link)}">${esc(x.storeroom || "–")}</a>` : esc(x.storeroom || "–")}</b><span>${esc(x.bin || "no bin")}</span>
+      <small>${esc(x.site)}, ${esc(x.status)}</small><button data-location="${i}" aria-label="Copy location">Copy</button></article>`).join("")}</div>
     <div class="actions">
-      <a class="btn primary" href="${esc(safeLink(r.item_link) ? r.item_link : "#")}" target="_blank" rel="noopener" ${safeLink(r.item_link) ? "" : "hidden"}>↗ Maximo</a>
-      <button class="btn info" id="dGoogle">🔍 Google</button>
-      <button class="btn ok" id="dCopy">📋 Copy</button>
+      <a class="btn primary" href="${esc(safeLink(r.item_link) ? r.item_link : "#")}" target="_blank" rel="noopener" ${safeLink(r.item_link) ? "" : "hidden"}>Open in Maximo</a>
+      <button class="btn info" id="dGoogle">Google</button>
+      <button class="btn ok" id="dCopy">Copy item</button>
       <button class="btn" id="dCompare">${!pinned ? "Select for comparison" : pinned.item === item ? "Clear comparison" : "Compare with " + esc(pinned.item)}</button>
       <button class="btn" id="dDescription">Copy description</button>
       <button class="btn warn" id="dFav">${fav ? "★ Unfavorite" : "☆ Favorite"}</button>
-      ${navigator.share || window.Android ? `<button class="btn info" id="dShare">📤 Share</button>` : ""}
+      ${navigator.share || window.Android ? `<button class="btn info" id="dShare">Share</button>` : ""}
     </div>
     <section id="comparison" aria-live="polite"></section>
     <div class="grid">
       ${box("Type", r.type_designation)}${box("Manufacturer", r.manufacturer)}
       ${box("Mfr part no", r.manufacturers_product_number)}${box("Dimension", r.dimension_quality)}
       ${r.additional_data ? box("Additional info", r.additional_data, "wide") : ""}
-    </div>
-    <h4>${rows.length ? `Stock locations (${rows.length})` : "No stock location recorded"}</h4>
-    <div class="locations">${rows.map((x, i) => `<article><div><strong>${esc(x.site)}</strong> · ${safeLink(x.inventory_link) ? `<a href="${esc(x.inventory_link)}">${esc(x.storeroom || "–")}</a>` : esc(x.storeroom || "–")} · ${esc(x.status)}</div>
-      <div>Bin <b>${esc(x.bin || "–")}</b></div><button class="btn" data-location="${i}">Copy location</button></article>`).join("")}</div>`;
+    </div>`;
   $(".locations").onclick = e => {
     const b = e.target.closest("[data-location]");
     if (!b) return;
@@ -498,9 +497,9 @@ function syncFilterUI() {
   $("#fGroup").checked = state.group; $("#fFavs").checked = state.favsOnly;
   document.querySelectorAll("#fStatus button").forEach((b) => b.classList.toggle("on", state.statuses.includes(b.dataset.st)));
   const act = [];
-  if (state.mfr) act.push(["mfr", `🏭 ${state.mfr}`]);
-  if (state.site !== "All") act.push(["site", `📍 ${state.site}`]);
-  if (state.store) act.push(["store", `🏬 ${state.store}`]);
+  if (state.mfr) act.push(["mfr", state.mfr]);
+  if (state.site !== "All") act.push(["site", state.site]);
+  if (state.store) act.push(["store", "Storeroom " + state.store]);
   if ((state.statuses || []).join() !== DEFAULTS.statuses.join()) act.push(["statuses", `Status: ${state.statuses.join(", ") || "any"}`]);
   if (state.location !== "all") act.push(["location", state.location === "with_bin" ? "With bin" : "Without bin"]);
   if (!state.group) act.push(["group", "One row per location"]);
@@ -628,14 +627,19 @@ $("#activeFilters").onclick = async (e) => {
   if (k === "site") await loadStores();
   changed();
 };
-const THEME_COLORS = { light: "#2563eb", dark: "#11161d", scania_blue: "#0b1526", emerald: "#059669", high_contrast: "#000000" };
-function setTheme(t) {
-  if (!THEME_COLORS[t]) t = "light";
-  document.documentElement.dataset.theme = t; LS.set("theme_", t); localStorage.setItem("mb_theme", t);
-  $("#themeSelect").value = t;
-  document.querySelector('meta[name="theme-color"]').content = THEME_COLORS[t];
+const COLORS = ["blue", "yellow", "green", "orange", "violet"];
+function setTheme(mode, color) { // without a value the present one stays
+  const d = document.documentElement.dataset;
+  if (mode === "light" || mode === "dark") d.theme = mode;
+  if (color) d.color = color;
+  if (!COLORS.includes(d.color)) d.color = "blue";
+  try { localStorage.setItem("mb_theme", d.theme); localStorage.setItem("mb_color", d.color); } catch { /* storage full: keep working */ }
+  document.querySelectorAll("#lookSheet [data-pick],#lookSheet [data-mode]").forEach((b) => b.classList.toggle("on", (b.dataset.pick || b.dataset.mode) === (b.dataset.pick ? d.color : d.theme)));
+  document.querySelector('meta[name="theme-color"]').content = d.theme === "light" ? "#e6ebf1" : "#000000";
 }
-$("#themeSelect").onchange = () => setTheme($("#themeSelect").value);
+// the menu makes room while the keyboard is open
+let tall = innerHeight;
+addEventListener("resize", () => { tall = Math.max(tall, innerHeight); document.body.classList.toggle("typing", innerHeight < tall * .75 && document.activeElement?.tagName === "INPUT"); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") { e.preventDefault(); $("#q").focus(); }
   if (e.key === "Escape") { closeSheets(); if ($("#details").classList.contains("open")) history.back(); }
@@ -717,6 +721,10 @@ $("#photoBox").onpointerup = (e) => {
 $("#photoBox").onpointercancel = () => { Photo.start = null; $("#photoFrame").hidden = true; };
 
 // ---------- data / export ----------
+$("#btnLook").onclick = () => openSheet("#lookSheet");
+$("#lookSheet").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pick],[data-mode]"); if (b) setTheme(b.dataset.mode, b.dataset.pick);
+});
 $("#btnData").onclick = () => openSheet("#dataSheet");
 $("#btnImport").onclick = () => $("#fileImport").click();
 $("#fileImport").onchange = () => { importPack($("#fileImport").files[0]); $("#fileImport").value = ""; };
@@ -819,7 +827,7 @@ window.appBack = () => {
 
 // ---------- start ----------
 (async () => {
-  setTheme(document.documentElement.dataset.theme);
+  setTheme();
   const u = new URLSearchParams(location.search);
   if (u.get("q")) $("#q").value = u.get("q");
   showSuggest();
