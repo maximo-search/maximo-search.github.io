@@ -4,7 +4,7 @@ const LS = {
   get: (k, d) => { try { const v = localStorage.getItem("mb_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("mb_" + k, JSON.stringify(v)); } catch { /* storage full: keep working */ } },
 };
-const VERSION = "1.11";
+const VERSION = "1.13";
 const PAGE = 100, EXPORT_MAX = 5000;
 let pinned = null;
 const state = {
@@ -205,6 +205,18 @@ async function boot() {
     $("#setupError").textContent = "Could not load the saved catalog: " + e.message + ". Close other apps and open Maximo Search again, or import the file again.";
   }
 }
+let reviewDone;
+function reviewCatalog(info) {
+  $("#previewText").textContent = "Current: " + meta.date + " · " + meta.items.toLocaleString() +
+    " items. New: " + info.date + " · " + info.items.toLocaleString() + " items. Favorites will be kept.";
+  openSheet("#preview");
+  $("#confirmPack").focus();
+  return new Promise(resolve => { reviewDone = resolve; });
+}
+$("#confirmPack").onclick = () => {
+  $("#preview").hidden = true;
+  reviewDone?.(true); reviewDone = null;
+};
 async function importPack(file) {
   if (!file) return;
   const fail = (msg) => { $("#importError").textContent = msg; $("#setupError").textContent = msg; };
@@ -219,6 +231,7 @@ async function importPack(file) {
   } finally { loading(null); }
   if (meta.date && info.date < meta.date) return fail(`This file is from ${info.date}. The app already has newer data (${meta.date}).`);
   if (meta.items && info.items < meta.items * 0.8) return fail(`This file has only ${info.items.toLocaleString()} items, so it looks incomplete. Nothing was changed.`);
+  if (meta.date && !await reviewCatalog(info)) return;
   if (info.items < 1000) return fail("This file does not hold the full catalog.");
   try {
     await loadData(new Blob([data]), `Importing ${file.name}…`);
@@ -260,31 +273,68 @@ $("#hints").onclick = async (e) => {
   changed();
 };
 function hasFilterOnly() { return state.site !== "All" || state.location !== "all" || state.mfr || state.store || state.favsOnly; }
-function schedule(delay = 220) { clearTimeout(timer); timer = setTimeout(run, delay); }
+let pending = false, exporting = false, displayed = "";
+function busy(value) {
+  if (value) $("#filterDone").textContent = "Counting…";
+  $("#filterDone").disabled = value;
+  pending = value;
+  $("#results").setAttribute("aria-busy", String(value));
+  $("#btnMore").disabled = $("#btnPrev").disabled = value;
+  $("#btnExport").disabled = value || exporting || !displayed;
+}
+function schedule(delay = 220) {
+  ++seq;
+  clearTimeout(timer);
+  busy(true);
+  timer = setTimeout(run, delay);
+}
 async function run() {
   const my = ++seq;
-  const text = $("#q").value.trim();
-  $("#btnClear").hidden = !$("#q").value;
-  if (!text && !hasFilterOnly()) { render({ rows: [], note: "" }); showSuggest(); $("#count").textContent = ""; return; }
-  $("#suggest").innerHTML = "";
-  $("#count").textContent = "Searching…";
+  const query = params();
+  displayed = "";
+  busy(true);
   try {
-    const res = await api("api/search", params());
+    const text = $("#q").value.trim();
+    $("#btnClear").hidden = !$("#q").value;
+    if (!text && !hasFilterOnly()) { render({ rows: [], note: "" }); showSuggest(); $("#count").textContent = ""; return; }
+    $("#suggest").innerHTML = "";
+    $("#count").textContent = "Searching…";
+    const res = await api("api/search", query);
     if (my !== seq) return;
     render(res);
+    displayed = JSON.stringify(query);
+    if (text && !res.entries?.length && (query.site !== "All" || query.store) && query.limit === PAGE) {
+      setTimeout(async () => {
+        if (my !== seq) return;
+        try {
+          const all = await Engine.call("search", {...engineArgs(query), site:"All", storeroom:"", limit:1});
+          if (my !== seq) return;
+          const extra = state.group ? all.totalItems - res.totalItems : all.totalRows - res.totalRows;
+          if (extra > 0) {
+            $("#count").textContent += " · " + extra.toLocaleString() + " filtered";
+            $("#allSites").hidden = !!res.rows.length;
+
+            $("#count").classList.add("expandable");
+          }
+        } catch (e) { if (e.name !== "AbortError") logProblem("site count", e); }
+      }, 450);
+    }
+    if (state.favsOnly && !state.favs.size) $("#note").textContent = "Tap ☆ on an item to add a favorite.";
   } catch (e) {
-    if (e.name !== "AbortError" && my === seq) { $("#count").textContent = ""; $("#note").textContent = "Error: " + e.message; }
-  }
+    if (e.name !== "AbortError" && my === seq) { render({rows: []}); $("#count").textContent = ""; $("#note").textContent = "Error: " + e.message; }
+  } finally { if (my === seq) busy(false); }
 }
 function render(res) {
-  readyFile = null; $("#btnExport").textContent = "Excel";
+  readyFile = null; $("#btnExport").textContent = "Export results to Excel";
   state.rows = res.rows; state.terms = foldTerms(res.terms || []); state.entries = res.entries || [];
   const n = res.rows.length;
+  $("#filterDone").textContent = res.totalItems == null ? "Done" : "Show " + res.totalItems.toLocaleString() + " items";
+  $("#density").hidden = !n;
+  showRecent();
   const first = state.limit - PAGE + 1;
   const end = first + n - 1;
   $("#count").textContent = n ? (state.group
-    ? `${first.toLocaleString()}–${end.toLocaleString()} of ${res.totalItems.toLocaleString()} items · ${res.totalRows.toLocaleString()} rows`
-    : `${first.toLocaleString()}–${end.toLocaleString()} of ${res.totalRows.toLocaleString()} rows · ${res.totalItems.toLocaleString()} items`)
+    ? res.totalItems.toLocaleString() + " items" : res.totalRows.toLocaleString() + " rows") + (first>1 ? " · " + first + "–" + end : "")
     : ($("#q").value.trim() || hasFilterOnly() ? "No results" : "");
   $("#note").textContent = state.entries.length ? "" : res.note || "";
   $("#suggest").innerHTML = res.suggestions?.length
@@ -293,7 +343,10 @@ function render(res) {
   state.listNote = (res.note || "").replace(/^List: /, "");
   showReport(state.entries);
   showHints(res.hints || []);
-  $("#allSites").hidden = !!n || !$("#q").value.trim() || (state.site === "All" && !state.store) || state.entries.length > 0;
+  $("#count").classList.remove("expandable");
+  const otherFilters = state.mfr || state.favsOnly || state.location !== "all" || state.statuses.join() !== DEFAULTS.statuses.join();
+  $("#allSites").textContent = otherFilters ? "Clear filters and show all sites" : "Show all sites";
+  $("#allSites").hidden = !!n || !$("#q").value.trim() || (state.site === "All" && !state.store && !otherFilters) || state.entries.length > 0;
   $("#btnMore").hidden = !res.more;
   $("#btnPrev").hidden = first <= 1;
   const box = $("#results");
@@ -309,22 +362,31 @@ function showReport(entries) {
   if (!entries.length) { box.innerHTML = ""; reportOpen = false; return; }
   const kinds = [["Not found", "bad"], ["Similar", "warn"], ["Hidden by filters", "info"]];
   const problems = kinds.flatMap(([kind, cls]) => entries.filter((e) => e.status === kind).map((e) => ({ ...e, cls })));
+  const matched = entries.filter(e => e.status === "Found");
   const line = (e) => `<li><b>${esc(e.text)}</b> <span class="${e.cls}">${esc(e.status)}</span>${e.similar.length
     ? `<div class="similar">${e.similar.map((c) => `<button data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}</li>`;
   box.innerHTML = `<div class="report-head"><b>${esc(state.listNote)}</b>${problems.length
       ? `<button class="mini" data-toggle>${reportOpen ? "Hide" : "Show"} the other ${problems.length}</button>` : ""}
-      ${entries.some((e) => e.status === "Hidden by filters") ? '<button class="mini" data-all>Show all sites</button>' : ""}</div>` +
+      ${entries.some((e) => e.status === "Hidden by filters") ? '<button class="mini" data-all>Clear filters and show all sites</button>' : ""}</div>` +
+    (matched.length ? `<details><summary>Matched codes (${matched.length})</summary><ul>${matched.map(e=>`<li>${esc(e.text)} · ${e.items} item(s)</li>`).join("")}</ul></details>` : "") +
     (reportOpen ? `<ul>${problems.map(line).join("")}</ul>${problems.some((e) => e.similar.length)
       ? '<p class="muted">Similar codes only look alike. Compare the item details before choosing a part.</p>' : ""}` : "");
 }
 $("#report").onclick = (e) => {
   if (e.target.closest("[data-toggle]")) { reportOpen = !reportOpen; showReport(state.entries); }
-  if (e.target.closest("[data-all]")) allSites();
+  if (e.target.closest("[data-all]")) clearScope();
   const code = e.target.closest("[data-code]");
   if (code) { $("#q").value = code.dataset.code; state.limit = PAGE; schedule(0); }
 };
 async function allSites() { state.site = "All"; state.store = ""; await loadStores(); changed(); }
-$("#allSites").onclick = allSites;
+async function clearScope() {
+  Object.assign(state, {mfr:"", location:"all", favsOnly:false, statuses:[...DEFAULTS.statuses]});
+  await allSites();
+}
+$("#allSites").onclick = clearScope;
+$("#count").tabIndex = 0;
+$("#count").onkeydown = e => { if (e.key === "Enter") $("#count").click(); };
+$("#count").onclick = () => { if (!pending && $("#count").classList.contains("expandable")) allSites(); };
 // one place, drawn like the tag on the shelf
 const shelf = (site, room, bin) => `<span class="shelf"><b>${esc(room || "–")}</b><span>${esc(!bin || bin === "-" ? "no bin" : bin)}</span><small>${esc(site)}</small></span>`;
 function locChips(r) {
@@ -358,6 +420,7 @@ const wide = () => matchMedia("(min-width: 900px)").matches;
 async function openDetails(item, pushHistory = true) {
   state.selected = item; markSelected();
   const d = $("#details");
+  $("#details").scrollTop = 0;
   $("#detailsInner").innerHTML = `<div class="empty">Loading…</div>`;
   d.setAttribute("aria-hidden", "false");
   if (!wide()) { d.classList.add("open"); d.setAttribute("aria-hidden", "false"); if (pushHistory) history.pushState({ d: 1 }, ""); }
@@ -366,17 +429,20 @@ async function openDetails(item, pushHistory = true) {
   catch (e) { logProblem("details", e); if (state.selected === item) $("#detailsInner").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const { rows, article: r } = found;
   if (state.selected !== item) return;
-  if (!r) { $("#detailsInner").innerHTML = `<div class="empty">Item not found</div>`; return; }
+  if (!r) { closeDetails(); if (!wide()) history.back(); toast("Item no longer in this catalog"); return; }
   const t = state.terms, fav = state.favs.has(item);
   const box = (k, v, cls = "") => `<div class="box ${cls}"><div class="k">${k}</div><div class="v">${v ? hl(v, t) : "–"}</div></div>`;
+  rememberItem(item, r.description);
   const sts = [r.status].filter(Boolean);
   $("#detailsInner").innerHTML = `
     <div class="d-head"><button class="round d-back" id="dBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>${sts.map((s) => `<span class="st ${esc(s)}">${esc(s)}</span>`).join(" ")}</div>
     <h2 class="gig">${esc(item)}</h2>
     <p class="d-desc">${hl(r.description, t)}</p>
+    <p class="muted">${[r.manufacturer,r.type_designation,r.dimension_quality].filter(Boolean).map(esc).join(" · ")}</p>
     <h4>${rows.length ? `Stock locations (${rows.length})` : "No stock location recorded"}</h4>
     <div class="locations">${rows.map((x, i) => `<article><b>${safeLink(x.inventory_link) ? `<a href="${esc(x.inventory_link)}">${esc(x.storeroom || "–")}</a>` : esc(x.storeroom || "–")}</b><span>${esc(x.bin || "no bin")}</span>
-      <small>${esc(x.site)}, ${esc(x.status)}</small><button data-location="${i}" aria-label="Copy location">Copy</button></article>`).join("")}</div>
+      <small>${esc(x.site)}, ${esc(x.status)}</small><button class="zoom" data-zoom="${i}">Enlarge location</button><button data-location="${i}" aria-label="Copy location">Copy</button></article>`).join("")}</div>
+    <p class="muted">Catalog locations only. Live stock is not verified.</p>
     <div class="actions">
       <a class="btn primary" href="${esc(safeLink(r.item_link) ? r.item_link : "#")}" target="_blank" rel="noopener" ${safeLink(r.item_link) ? "" : "hidden"}>Open in Maximo</a>
       <button class="btn info" id="dGoogle">Google</button>
@@ -393,6 +459,16 @@ async function openDetails(item, pushHistory = true) {
       ${r.additional_data ? box("Additional info", r.additional_data, "wide") : ""}
     </div>`;
   $(".locations").onclick = e => {
+    const zoom = e.target.closest("[data-zoom]");
+    if (zoom) {
+      const x = rows[Number(zoom.dataset.zoom)];
+      $("#address").innerHTML = `<strong>${esc(item)}</strong><p>${esc(r.description)}</p>
+        <div class="muted">Storeroom · ${esc(x.site)}</div><h2>${esc(x.storeroom || "Not recorded")}</h2>
+        <div class="muted">Bin</div><b>${esc(x.bin && x.bin !== "-" ? x.bin : "Not recorded")}</b>
+        <p>${esc([r.manufacturer, r.type_designation].filter(Boolean).join(" · "))}</p>`;
+      $("#copyBin").onclick = () => copy([item,x.site,x.storeroom,x.bin].filter(Boolean).join(" · "), "Location copied");
+      openSheet("#binView"); $("#copyBin").focus(); return;
+    }
     const b = e.target.closest("[data-location]");
     if (!b) return;
     const x = rows[Number(b.dataset.location)];
@@ -401,12 +477,12 @@ async function openDetails(item, pushHistory = true) {
   $("#dDescription").onclick = () => copy(r.description || item);
   $("#dCompare").onclick = () => {
     if (pinned && pinned.item !== item) {
-      $("#comparison").innerHTML = compareParts(pinned, {item, row:r});
+      $("#comparison").innerHTML = compareParts(pinned, {item, row:r, rows});
       $("#comparison").scrollIntoView({block:"start"});
     } else {
-      setPin(pinned ? null : {item, row:r});
+      setPin(pinned ? null : {item, row:r, rows});
       $("#dCompare").textContent = pinned ? "Clear comparison" : "Select for comparison";
-      if (pinned) toast("Select another part to compare");
+      if (pinned) { toast("Open another item and tap Compare"); if (!wide()) history.back(); }
     }
   };
   const txt = () => [item, r.description, r.type_designation, r.manufacturer, r.manufacturers_product_number,
@@ -438,12 +514,13 @@ $("#clearPin").onclick = () => {
   if ($("#dCompare")) $("#dCompare").textContent = "Select for comparison";
 };
 function compareParts(left, right) {
-  const fields = [["Description","description"],["Type","type_designation"],["Manufacturer","manufacturer"],
+  const locations = part => (part.rows || []).map(x => [x.site,x.storeroom,x.bin].filter(Boolean).join(" / ")).join(" · ");
+  const fields = [["Location","locationSummary"],["Description","description"],["Type","type_designation"],["Manufacturer","manufacturer"],
     ["Mfr part no","manufacturers_product_number"],["Dimension","dimension_quality"],["Additional info","additional_data"]];
-  return `<h4>Part comparison</h4><table class="compare"><thead><tr><th>${esc(left.item)}</th><th>${esc(right.item)}</th></tr></thead><tbody>` +
+  return `<h4>Part comparison</h4><p class="muted">Check specifications before substituting a part.</p><table class="compare"><thead><tr><th>${esc(left.item)}</th><th>${esc(right.item)}</th></tr></thead><tbody>` +
     fields.map(([label, key]) => {
-      const a = left.row[key] || "", b = right.row[key] || "";
-      return `<tr><th colspan="2">${label}${a !== b ? " · Different" : ""}</th></tr><tr class="${a !== b ? "different" : ""}"><td>${esc(a || "–")}</td><td>${esc(b || "–")}</td></tr>`;
+      const a = key === "locationSummary" ? locations(left) : left.row[key] || "", b = key === "locationSummary" ? locations(right) : right.row[key] || "";
+      return `<tr><th class="${a !== b ? "diff" : ""}" colspan="2">${label}${a !== b ? " ≠ Different" : ""}</th></tr><tr class="${a !== b ? "different" : ""}"><td>${esc(a || "–")}</td><td>${esc(b || "–")}</td></tr>`;
     }).join("") + "</tbody></table>";
 }
 function resetDetails() {
@@ -451,6 +528,7 @@ function resetDetails() {
   $("#detailsInner").innerHTML = '<div class="empty">Select an item to see the details</div>';
 }
 function closeDetails() {
+  showRecent();
   const d = $("#details"); d.classList.remove("open"); d.setAttribute("aria-hidden", "true");
 }
 window.addEventListener("popstate", () => { if ($("#details").classList.contains("open")) closeDetails(); });
@@ -463,7 +541,7 @@ function toggleFav(item) {
     const on = state.favs.has(item); b.classList.toggle("on", on); b.textContent = on ? "★" : "☆";
   });
   toast(state.favs.has(item) ? "Added to favorites" : "Removed from favorites");
-  if (state.favsOnly) schedule(0);
+  if (state.favsOnly) { if (state.rows.length === 1) state.limit = Math.max(PAGE, state.limit - PAGE); schedule(0); }
 }
 function saveHistory(text) {
   text = text.trim();
@@ -483,11 +561,14 @@ function showSuggest() {
 function fillFilters() {
   if (!meta.sites.includes(state.site)) state.site = "All";
   $("#fSite").innerHTML = meta.sites.map((s) => `<option>${esc(s)}</option>`).join("");
+  $("#quickSite").innerHTML = $("#fSite").innerHTML;
   $("#fStatus").innerHTML = meta.statuses.map((s) => `<button data-st="${s}" class="${state.statuses.includes(s) ? "on" : ""}">${s}</button>`).join("");
   syncFilterUI();
 }
 async function loadStores() {
-  const { storerooms } = await api("api/storerooms", { site: state.site });
+  const site = state.site;
+  const { storerooms } = await api("api/storerooms", { site });
+  if (site !== state.site) return;
   $("#fStore").innerHTML = `<option value="">All</option>` + storerooms.map((s) => `<option>${esc(s)}</option>`).join("");
   if (!storerooms.includes(state.store)) state.store = "";
   $("#fStore").value = state.store;
@@ -498,7 +579,9 @@ function syncFilterUI() {
   document.querySelectorAll("#fStatus button").forEach((b) => b.classList.toggle("on", state.statuses.includes(b.dataset.st)));
   const act = [];
   if (state.mfr) act.push(["mfr", state.mfr]);
-  if (state.site !== "All") act.push(["site", state.site]);
+  $("#quickSite").value = state.site;
+  $("#navSearch").setAttribute("aria-pressed", String(!state.favsOnly));
+  $("#navFav").setAttribute("aria-pressed", String(state.favsOnly));
   if (state.store) act.push(["store", "Storeroom " + state.store]);
   if ((state.statuses || []).join() !== DEFAULTS.statuses.join()) act.push(["statuses", `Status: ${state.statuses.join(", ") || "any"}`]);
   if (state.location !== "all") act.push(["location", state.location === "with_bin" ? "With bin" : "Without bin"]);
@@ -513,7 +596,7 @@ function changed() {
   state.limit = PAGE; syncFilterUI(); schedule(0);
 }
 function openSheet(id) { $(id).hidden = false; }
-function closeSheets() { document.querySelectorAll(".sheet").forEach((s) => (s.hidden = true)); }
+function closeSheets() { reviewDone?.(false); reviewDone = null; document.querySelectorAll(".sheet").forEach((s) => (s.hidden = true)); }
 
 // ---------- events ----------
 $("#q").addEventListener("input", () => { state.limit = PAGE; schedule(); });
@@ -522,13 +605,29 @@ $("#q").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { $("#q").value = ""; schedule(0); }
 });
 $("#btnClear").onclick = () => { $("#q").value = ""; state.limit = PAGE; schedule(0); $("#q").focus(); };
+$("#chooseField").onclick = () => openSheet("#fieldSheet");
+$("#quickSite").onchange = () => {
+  $("#fSite").value = $("#quickSite").value;
+  $("#fSite").onchange();
+};
+$("#navSearch").onclick = () => {
+  if (state.favsOnly) { state.favsOnly = false; changed(); }
+  window.scrollTo(0,0); $("#q").focus();
+};
+$("#navFav").onclick = () => {
+  state.favsOnly = !state.favsOnly;
+  window.scrollTo(0,0); changed();
+};
 $("#fields").onclick = (e) => {
   const b = e.target.closest("[data-field]"); if (!b) return;
   state.field = b.dataset.field;
-  document.querySelectorAll(".seg").forEach((x) => x.classList.toggle("on", x === b));
+  $("#chooseField span").textContent = b.textContent;
+  $("#fieldSheet").hidden = true;
+  document.querySelectorAll("#fields .seg").forEach((x) => x.classList.toggle("on", x === b));
   state.limit = PAGE; schedule(0);
 };
 $("#results").onclick = (e) => {
+  if (pending || displayed !== JSON.stringify(params())) return;
   const s = e.target.closest("[data-star]");
   if (s) { e.stopPropagation(); toggleFav(s.dataset.star); return; }
   const c = e.target.closest(".card"); if (c) openDetails(c.dataset.item);
@@ -608,7 +707,10 @@ $("#mfrSuggestions").addEventListener("click", (event) => {
   const button = event.target.closest("[data-mfr]");
   if (button) chooseManufacturer(button.dataset.mfr);
 });
-$("#fSite").onchange = async () => { state.site = $("#fSite").value; await loadStores(); changed(); };
+$("#fSite").onchange = async () => { ++seq; clearTimeout(timer); busy(true); state.site = $("#fSite").value; try { await loadStores(); }
+  catch (error) { state.store = ""; logProblem("storerooms", error); toast("Could not load storerooms"); }
+  finally { changed(); }
+};
 $("#fStore").onchange = () => { state.store = $("#fStore").value; changed(); };
 $("#fStatus").onclick = (e) => {
   const b = e.target.closest("[data-st]"); if (!b) return;
@@ -721,7 +823,7 @@ $("#photoBox").onpointerup = (e) => {
 $("#photoBox").onpointercancel = () => { Photo.start = null; $("#photoFrame").hidden = true; };
 
 // ---------- data / export ----------
-$("#btnLook").onclick = () => openSheet("#lookSheet");
+$("#btnLook").onclick = () => { closeSheets(); openSheet("#lookSheet"); };
 $("#lookSheet").addEventListener("click", (e) => {
   const b = e.target.closest("[data-pick],[data-mode]"); if (b) setTheme(b.dataset.mode, b.dataset.pick);
 });
@@ -787,15 +889,16 @@ async function shareFile(file) {
   catch (e) {
     if (e.name === "AbortError") return;
     if (e.name !== "NotAllowedError") throw e;
-    readyFile = file; $("#btnExport").textContent = "Save Excel"; toast("The file is ready. Tap Save Excel.");
+    openSheet("#dataSheet"); readyFile = file; $("#btnExport").textContent = "Save Excel"; toast("The file is ready. Tap Save Excel.");
   }
 }
 async function exportExcel() {
-  if (readyFile) { const f = readyFile; readyFile = null; $("#btnExport").textContent = "Excel"; await shareFile(f).catch((e) => toast("Export failed: " + e.message)); return; }
+  if (readyFile) { const f = readyFile; readyFile = null; $("#btnExport").textContent = "Export results to Excel"; await shareFile(f).catch((e) => toast("Export failed: " + e.message)); return; }
   if (!state.rows.length && !state.entries.length) { toast("Nothing to export"); return; }
   const cols = [["item", "Item", 14], ["description", "Description", 45], ["type", "Type", 24], ["manufacturer", "Manufacturer", 22], ["mpn", "Mfr part no", 24],
     ["dimension", "Dimension", 18], ["site", "Site", 14], ["storeroom", "Storeroom", 14], ["bin", "Bin", 18], ["status", "Status", 12], ["match", "Matched in", 18]];
-  const button = $("#btnExport"); button.disabled = true;
+  if (pending || exporting || displayed !== JSON.stringify(params())) return;
+  exporting = true; busy(pending); closeSheets();
   try {
     const res = await Engine.call("export", { ...engineArgs(params()), offset: 0, limit: EXPORT_MAX });
     const sheets = [{ name: "Results", widths: cols.map((c) => c[2]), rows: [cols.map((c) => c[1]), ...res.rows.map((r) => cols.map((c) => r[c[0]]))] }];
@@ -814,7 +917,7 @@ async function exportExcel() {
     a.href = URL.createObjectURL(new Blob([bytes], { type: XLSX })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { logProblem("export", e); toast("Export failed: " + e.message); }
-  finally { button.disabled = false; }
+  finally { exporting = false; busy(pending); }
 }
 $("#btnExport").onclick = exportExcel;
 // Android back button: true when something was closed here, false when the app may go to the background
@@ -825,12 +928,49 @@ window.appBack = () => {
   return false;
 };
 
+// Display preferences and local item history
+let recent = LS.get("recentItems", []);
+function rememberItem(item, description) {
+  recent = [{item, description}, ...recent.filter(x => x.item !== item)].slice(0, 6);
+  LS.set("recentItems", recent);
+}
+function showRecent() {
+  const box = $("#recent");
+  box.hidden = !recent.length || !!$("#q").value.trim() || state.favsOnly || !!state.store || !!state.mfr || state.location !== "all";
+  box.innerHTML = box.hidden ? "" : '<h3>Recently viewed · all sites</h3>' + recent.map(x =>
+    `<button class="recent" data-recent="${esc(x.item)}"><b>${esc(x.item)}</b><span>${esc(x.description)}</span></button>`).join("");
+}
+$("#recent").onclick = e => {
+  const button = e.target.closest("[data-recent]");
+  if (button && !pending) openDetails(button.dataset.recent);
+};
+$("#forget").onclick = () => {
+  recent = []; state.history = []; LS.set("recentItems", []); LS.set("history", []); showRecent();
+  if (!$("#q").value && !hasFilterOnly()) showSuggest();
+  toast("History cleared");
+};
+function displaySetting(id, key, on, off) {
+  const button = $(id);
+  function apply(value) {
+    document.body.classList.toggle(key, value);
+    button.setAttribute("aria-pressed", String(value));
+    button.textContent = value ? on : off;
+  }
+  apply(LS.get(key, false));
+  button.onclick = () => {
+    const value = !document.body.classList.contains(key);
+    apply(value); LS.set(key, value);
+  };
+}
+displaySetting("#density", "compact", "Full cards", "Compact");
+displaySetting("#larger", "largeText", "Standard text", "Larger text");
+$("#toggleMode").onclick = () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 // ---------- start ----------
 (async () => {
   setTheme();
   const u = new URLSearchParams(location.search);
   if (u.get("q")) $("#q").value = u.get("q");
-  showSuggest();
+  showSuggest(); showRecent();
   $("#appVersion").textContent = "Maximo Search " + VERSION;
   navigator.serviceWorker?.register("sw.js").catch((e) => logProblem("offline", e));
   $("#btnPhoto").hidden = !hasReader();

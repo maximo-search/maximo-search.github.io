@@ -27,27 +27,36 @@
 <header class="top">
   <div class="titles">
     <h1>Maximo Search</h1>
-    <div class="credit">Created by Daniel Barros</div>
+
   </div>
-  <button id="btnLook" class="round" title="Colors" aria-label="Colors"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7h7M12 12h9M12 17h7"/></svg></button>
+  <button id="toggleMode" class="round" aria-label="Switch light or dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
+
 </header>
 
 <div class="searchbar">
   <div class="search-wrap">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-    <input id="q" aria-label="Search parts" type="search" placeholder="Item, type, part no, text"
+    <input id="q" aria-label="Search parts" type="search" placeholder="Item, code or name"
            autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <button id="btnClear" class="clear" aria-label="Clear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <button id="btnPhoto" title="Read a code from a photo" aria-label="Read a code from a photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button>
   </div>
 </div>
 
-<div class="fields" id="fields">
+<div class="fields">
+  <button class="seg on" id="chooseField" aria-haspopup="dialog"><span>Automatic</span> ▾</button>
+  <button id="btnFilters" class="seg" title="Filters" aria-label="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Filters<span id="filterBadge" class="badge" hidden></span></button>
+  <select id="quickSite" aria-label="Site"></select>
+</div>
+<div class="sheet" hidden id="fieldSheet" role="dialog" aria-label="Search field">
+ <div class="sheet-card" id="fields"><div class="sheet-head"><h2>Search field</h2><button class="round" data-close aria-label="Close">✕</button></div>
   <button data-field="auto" class="seg on">Automatic</button>
   <button data-field="designation" class="seg">Type designation</button>
   <button data-field="all" class="seg">All fields</button>
   <button data-field="description" class="seg">Description</button>
   <button data-field="type" class="seg">Type / part no</button>
   <button data-field="item" class="seg">Item no</button>
+ </div>
 </div>
 <div id="pinned" class="pinbar" hidden><span></span><button id="clearPin" class="mini">Clear comparison</button></div>
 <div id="activeFilters" class="active-filters"></div>
@@ -72,9 +81,9 @@
 </section>
 <main class="layout">
   <section class="results-col">
-    <div class="status-line"><span id="count"></span><span id="note" class="note"></span>
-      <button id="btnExport" class="mini ok" title="Export the results to Excel">Excel</button></div>
-    <div id="suggest" class="suggest"></div>
+    <div class="status-line"><span id="count" role="status"></span><button id="density" aria-pressed="false">Compact</button><span id="note" class="note"></span>
+      </div>
+    <section id="recent" hidden></section><div id="suggest" class="suggest"></div>
     <div id="hints" class="hints" role="status" hidden></div>
     <div id="report" class="report" hidden></div>
     <button id="allSites" class="more" hidden>Show all sites</button>
@@ -89,10 +98,12 @@
 </main>
 
 <nav id="menu" aria-label="Tools">
-  <button id="btnPhoto" title="Read a code from a photo" aria-label="Read a code from a photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button>
-  <button id="btnList" title="Paste list" aria-label="Paste list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
-  <button id="btnFilters" title="Filters" aria-label="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg><span id="filterBadge" class="badge" hidden></span></button>
-  <button id="btnData" title="Data" aria-label="Data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.700 3 3 7 3s7-1.300 7-3V6M5 12c0 1.700 3 3 7 3s7-1.300 7-3"/></svg></button>
+  <button id="navSearch" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>Search</button>
+  <button id="navFav" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg>Favorites</button>
+  
+  <button id="btnList" title="Paste list" aria-label="Paste list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Lists</button>
+  
+  <button id="btnData" title="Data" aria-label="Data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.700 3 3 7 3s7-1.300 7-3V6M5 12c0 1.700 3 3 7 3s7-1.300 7-3"/></svg>Data</button>
 </nav>
 
 <footer class="foot"><span id="dataDate"></span><br>Created by Daniel Barros, Scania internal use</footer>
@@ -124,7 +135,7 @@
     <label class="check"><input type="checkbox" id="fFavs"> Favorites only</label>
     <div class="sheet-actions">
       <button id="saveSite" class="btn">Save default site</button><button id="btnReset" class="btn ghost">Reset filters</button>
-      <button class="btn primary" data-close>Done</button>
+      <button id="filterDone" class="btn primary" data-close>Done</button>
     </div>
   </div>
 </div>
@@ -149,7 +160,7 @@
     <div id="photoBox" class="photo-box" hidden><img id="photoImg" alt="Photo of the label" draggable="false"><div id="photoFrame" class="photo-frame" hidden></div></div>
     <p id="photoMsg" class="muted" role="status"></p>
     <div id="photoCodes" class="hist"></div>
-    <label id="photoEdit" hidden>Compare with the label and correct if needed
+    <label id="photoEdit" hidden>Check against the label, especially 0 / O and 1 / I
       <input id="photoCode" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></label>
     <div class="sheet-actions">
       <button id="photoPick" class="btn ghost">Choose a photo</button>
@@ -171,12 +182,16 @@
 <!-- Data sheet -->
 <div id="dataSheet" class="sheet" hidden>
   <div class="sheet-card">
-    <div class="sheet-head"><h2>Parts database</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-    <p id="appVersion">Maximo Search</p><p id="dataInfo" class="muted"></p>
+    <div class="sheet-head"><h2>Data &amp; display</h2><button class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <p class="muted">For a label, tap the search field and choose Scan Text on supported iPhones.</p><p id="appVersion">Maximo Search</p><p id="dataInfo" class="muted"></p>
     <p class="muted">Search works offline. To update the catalog, save the new .mxpack file in Files, then select Import data file. If iOS ever removes the data to free space, import the file again.</p>
     <p id="importError" role="alert"></p><input type="file" id="fileImport" hidden>
     <a id="dataDownload" class="btn link-btn" target="_blank" rel="noopener" hidden>Download catalog</a>
     <div class="sheet-actions">
+      <button id="btnExport" disabled class="btn" title="Export the results to Excel">Export results to Excel</button>
+      <button id="btnLook" class="btn">Colors &amp; theme</button>
+      <button id="larger" class="btn" aria-pressed="false">Larger text</button>
+      <button id="forget" class="btn">Clear recent items and searches</button>
       <button id="btnInfo" class="btn ghost">Copy app information</button>
       <button id="btnRestore" class="btn ghost" hidden>Remove data from this iPhone</button>
       <button id="btnImport" class="btn primary">Import data file…</button>
@@ -184,6 +199,16 @@
   </div>
 </div>
 
+<div id="binView" class="sheet" hidden role="dialog" aria-modal="true" aria-label="Stock location">
+  <div class="sheet-card"><div class="sheet-head"><h2>Find the bin</h2><button class="round" aria-label="Close" data-close>✕</button></div>
+    <div id="address"></div><button id="copyBin" class="btn primary">Copy location</button><button class="btn" data-close>Back to item</button>
+  </div>
+</div>
+<div id="preview" class="sheet" hidden role="dialog" aria-modal="true" aria-label="Catalog update">
+  <div class="sheet-card"><h2>Review catalog update</h2><p id="previewText"></p>
+    <button id="confirmPack" class="btn primary">Update catalog</button><button class="btn" data-close>Cancel</button>
+  </div>
+</div>
 <div id="loading" class="loading" hidden><div class="loading-card"><img src="icon-192.png" alt="">
   <div class="spinner"></div><div id="loadingMsg">Loading…</div></div></div>
 
