@@ -1,8 +1,8 @@
 "use strict";
 // Keeps the program on the phone. A new version is fetched in the background and used at the next start.
-const CACHE = "maximo-search-8999d5335aa6";
+const CACHE = "maximo-search-v113-clean";
 const FILES = ["./", "app.js", "engine.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "style.css"];
-self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))))));
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))))); });
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith("maximo-search-") && k !== CACHE) await caches.delete(k);
   await self.clients.claim();
